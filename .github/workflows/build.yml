@@ -1,0 +1,62 @@
+name: Build EXVUD APK
+
+on:
+  workflow_dispatch:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preparar proyecto
+        run: |
+          ls -la
+          ZIP=$(find . -maxdepth 2 -iname '*.zip' -not -path './.git/*' | head -n 1)
+          if [ -n "$ZIP" ]; then
+            echo "Zip encontrado: $ZIP"
+            rm -rf /tmp/proj && mkdir /tmp/proj
+            unzip -q -o "$ZIP" -d /tmp/proj
+            BASE=/tmp/proj
+          else
+            echo "No hay zip, uso los archivos del repositorio"
+            BASE="$PWD"
+          fi
+          SETTINGS=$(find "$BASE" -name settings.gradle.kts -not -path '*/.git/*' | head -n 1)
+          if [ -z "$SETTINGS" ]; then
+            echo "ERROR: no encontré settings.gradle.kts"
+            find "$BASE" -not -path '*/.git/*' | head -50
+            exit 1
+          fi
+          echo "PROJ=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Paquetes del SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Compilar APK
+        run: |
+          cd "$PROJ"
+          gradle --no-daemon assembleDebug
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/out/EXVUD.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EXVUD-APK
+          path: out/EXVUD.apk
+          if-no-files-found: error
